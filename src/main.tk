@@ -1,0 +1,96 @@
+// Copyright (c) 2026 Toka Project. All rights reserved.
+//
+// Test suite for the toka-uuid library.
+
+import std/io::println
+import std/string::String
+import toka_uuid::*
+
+fn is_uuid_less(id1: Uuid, id2: Uuid) -> bool {
+    auto i# = 0:usize
+    while i < 16:usize {
+        if id1.bytes[i] < id2.bytes[i] { return true }
+        if id1.bytes[i] > id2.bytes[i] { return false }
+        i = i + 1:usize
+    }
+    return false
+}
+
+fn test_uuid_v4() {
+    println("[toka-uuid] Testing UUID v4...")
+    auto id = new_v4()
+    
+    // Check version 4 (bits 4-7 of byte 6 must be 0100)
+    auto ver = id.bytes[6] & 0xf0:u8
+    assert(ver == 0x40:u8, "UUID v4 version must be 4")
+    
+    // Check variant (bits 6-7 of byte 8 must be 10)
+    auto var = id.bytes[8] & 0xc0:u8
+    assert(var == 0x80:u8, "UUID v4 variant must be RFC 4122")
+    
+    auto s = id.to_string()
+    println(" -> Generated v4 string: {}", s)
+    assert(s.len() == 36:usize, "UUID string length must be 36")
+    
+    // Test parsing roundtrip
+    auto parsed_res = Uuid::parse(s)
+    assert(parsed_res.is_ok(), "UUID parse should succeed")
+    auto parsed = parsed_res.unwrap()
+    assert(id.eq(parsed), "Parsed UUID must match original")
+    println(" -> v4 Roundtrip success!")
+}
+
+fn test_uuid_v7() {
+    println("[toka-uuid] Testing UUID v7...")
+    auto g# = Generator::new()
+    auto id1 = g#.next_v7()
+    
+    // Check version 7 (bits 4-7 of byte 6 must be 0111)
+    auto ver = id1.bytes[6] & 0xf0:u8
+    assert(ver == 0x70:u8, "UUID v7 version must be 7")
+    
+    // Check variant
+    auto var = id1.bytes[8] & 0xc0:u8
+    assert(var == 0x80:u8, "UUID v7 variant must be RFC 4122")
+    
+    auto id2 = g#.next_v7()
+    
+    // Verify strict monotonicity (B-Tree friendly sorting)
+    auto less = is_uuid_less(id1, id2)
+    assert(less, "UUID v7 must be strictly monotonic (id1 < id2)")
+    
+    auto s1 = id1.to_string()
+    auto s2 = id2.to_string()
+    println(" -> id1: {}", s1)
+    println(" -> id2: {}", s2)
+    
+    // Roundtrip verification
+    auto parsed_res = Uuid::parse(s1)
+    assert(parsed_res.is_ok(), "UUID v7 parse should succeed")
+    auto parsed = parsed_res.unwrap()
+    assert(id1.eq(parsed), "Parsed UUID v7 must match original")
+    println(" -> v7 Roundtrip & Monotonicity success!")
+}
+
+fn test_zero_allocation_format() {
+    println("[toka-uuid] Testing Zero-Heap Allocation Formatter...")
+    auto id = new_v4()
+    auto buf# = ['\0'; 36]
+    id.write_hex(buf)
+    
+    auto s = String::from_with_len(&buf[0] as *char, 36:usize)
+    auto s_std = id.to_string()
+    assert(s.eq(s_std), "Zero-allocation output must match standard to_string")
+    println(" -> Format verification: {}", s)
+}
+
+fn main() -> i32 {
+    println("[toka-uuid] Starting test suite...")
+    
+    test_uuid_v4()
+    test_uuid_v7()
+    test_zero_allocation_format()
+    
+    println("[toka-uuid] All tests passed successfully!")
+    return 0
+}

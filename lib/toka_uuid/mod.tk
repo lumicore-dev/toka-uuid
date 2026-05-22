@@ -1,0 +1,276 @@
+// Copyright (c) 2026 Toka Project. All rights reserved.
+//
+// High-performance, compile-stable UUID library for Toka.
+// Supports standard UUID v4 (random) and modern UUID v7 (time-ordered, B-Tree friendly).
+// Fully resilient against future compiler changes by relying only on pure CPU-bound mathematical bitwise operations.
+
+import std/time::SystemTime
+import std/rand::Random
+import std/string::String
+import core/result::Result
+
+// ----------------------------------------------------------------------------
+// Uuid
+// ----------------------------------------------------------------------------
+pub shape Uuid (
+    bytes: [u8; 16]
+)
+
+impl Uuid@encap {
+    pub *
+    pub fn clone(self) -> Uuid { return self }
+    fn drop(self#) {}
+}
+
+impl Uuid {
+    // Check if two UUIDs are identical byte-by-byte.
+    pub fn eq(self, other: Uuid) -> bool {
+        auto i# = 0:usize
+        while i < 16:usize {
+            if self.bytes[i] != other.bytes[i] {
+                return false
+            }
+            i = i + 1:usize
+        }
+        return true
+    }
+
+    // Zero-heap allocation formatter: formats the UUID directly into a stack-allocated buffer.
+    // Generates standard formatted UUID string: xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx (36 chars).
+    pub fn write_hex(self, buf#: [char; 36]) {
+        auto lut = s"0123456789abcdef"
+        auto bytes = self.bytes
+        
+        // 8 hex chars (bytes 0..3)
+        buf[0] = lut.byte_at((bytes[0] >> 4:u8) as usize) as char
+        buf[1] = lut.byte_at((bytes[0] & 0x0f:u8) as usize) as char
+        buf[2] = lut.byte_at((bytes[1] >> 4:u8) as usize) as char
+        buf[3] = lut.byte_at((bytes[1] & 0x0f:u8) as usize) as char
+        buf[4] = lut.byte_at((bytes[2] >> 4:u8) as usize) as char
+        buf[5] = lut.byte_at((bytes[2] & 0x0f:u8) as usize) as char
+        buf[6] = lut.byte_at((bytes[3] >> 4:u8) as usize) as char
+        buf[7] = lut.byte_at((bytes[3] & 0x0f:u8) as usize) as char
+        
+        // First dash
+        buf[8] = '-' as char
+        
+        // 4 hex chars (bytes 4..5)
+        buf[9] = lut.byte_at((bytes[4] >> 4:u8) as usize) as char
+        buf[10] = lut.byte_at((bytes[4] & 0x0f:u8) as usize) as char
+        buf[11] = lut.byte_at((bytes[5] >> 4:u8) as usize) as char
+        buf[12] = lut.byte_at((bytes[5] & 0x0f:u8) as usize) as char
+        
+        // Second dash
+        buf[13] = '-' as char
+        
+        // 4 hex chars (bytes 6..7)
+        buf[14] = lut.byte_at((bytes[6] >> 4:u8) as usize) as char
+        buf[15] = lut.byte_at((bytes[6] & 0x0f:u8) as usize) as char
+        buf[16] = lut.byte_at((bytes[7] >> 4:u8) as usize) as char
+        buf[17] = lut.byte_at((bytes[7] & 0x0f:u8) as usize) as char
+        
+        // Third dash
+        buf[18] = '-' as char
+        
+        // 4 hex chars (bytes 8..9)
+        buf[19] = lut.byte_at((bytes[8] >> 4:u8) as usize) as char
+        buf[20] = lut.byte_at((bytes[8] & 0x0f:u8) as usize) as char
+        buf[21] = lut.byte_at((bytes[9] >> 4:u8) as usize) as char
+        buf[22] = lut.byte_at((bytes[9] & 0x0f:u8) as usize) as char
+        
+        // Fourth dash
+        buf[23] = '-' as char
+        
+        // 12 hex chars (bytes 10..15)
+        buf[24] = lut.byte_at((bytes[10] >> 4:u8) as usize) as char
+        buf[25] = lut.byte_at((bytes[10] & 0x0f:u8) as usize) as char
+        buf[26] = lut.byte_at((bytes[11] >> 4:u8) as usize) as char
+        buf[27] = lut.byte_at((bytes[11] & 0x0f:u8) as usize) as char
+        buf[28] = lut.byte_at((bytes[12] >> 4:u8) as usize) as char
+        buf[29] = lut.byte_at((bytes[12] & 0x0f:u8) as usize) as char
+        buf[30] = lut.byte_at((bytes[13] >> 4:u8) as usize) as char
+        buf[31] = lut.byte_at((bytes[13] & 0x0f:u8) as usize) as char
+        buf[32] = lut.byte_at((bytes[14] >> 4:u8) as usize) as char
+        buf[33] = lut.byte_at((bytes[14] & 0x0f:u8) as usize) as char
+        buf[34] = lut.byte_at((bytes[15] >> 4:u8) as usize) as char
+        buf[35] = lut.byte_at((bytes[15] & 0x0f:u8) as usize) as char
+    }
+
+    // Standard string serialization. Requires standard heap allocation.
+    pub fn to_string(self) -> String {
+        auto buf# = ['\0'; 36]
+        self.write_hex(buf)
+        return String::from_with_len(&buf[0] as *char, 36:usize)
+    }
+
+    // Parses a 36-char formatted UUID string back to a Uuid shape.
+    pub fn parse(s: String) -> Result<Uuid, String> {
+        if s.len() < 36:usize {
+            return Result<Uuid, String>::Err(String::from("UUID string too short"))
+        }
+
+        auto view = s.as_view()
+        
+        // Verify dash separators at expected indices
+        if view.byte_at(8:usize) != 45 || view.byte_at(13:usize) != 45 || view.byte_at(18:usize) != 45 || view.byte_at(23:usize) != 45 {
+            return Result<Uuid, String>::Err(String::from("Invalid UUID format: missing dashes"))
+        }
+
+        auto bytes# = [0:u8; 16]
+        auto char_indices# = [
+            0:usize, 2:usize, 4:usize, 6:usize,      // bytes 0..3
+            9:usize, 11:usize,                        // bytes 4..5
+            14:usize, 16:usize,                      // bytes 6..7
+            19:usize, 21:usize,                      // bytes 8..9
+            24:usize, 26:usize, 28:usize, 30:usize, 32:usize, 34:usize // bytes 10..15
+        ]
+
+        auto i# = 0:usize
+        while i < 16:usize {
+            auto pos = char_indices[i]
+            auto h1 = view.byte_at(pos)
+            auto h2 = view.byte_at(pos + 1:usize)
+
+            auto val1# = 0:u8
+            if h1 >= 48 && h1 <= 57 { val1 = (h1 - 48) as u8 }
+            else if h1 >= 97 && h1 <= 102 { val1 = (h1 - 97 + 10) as u8 }
+            else if h1 >= 65 && h1 <= 70 { val1 = (h1 - 65 + 10) as u8 }
+            else { return Result<Uuid, String>::Err(String::from("Invalid hex character")) }
+
+            auto val2# = 0:u8
+            if h2 >= 48 && h2 <= 57 { val2 = (h2 - 48) as u8 }
+            else if h2 >= 97 && h2 <= 102 { val2 = (h2 - 97 + 10) as u8 }
+            else if h2 >= 65 && h2 <= 70 { val2 = (h2 - 65 + 10) as u8 }
+            else { return Result<Uuid, String>::Err(String::from("Invalid hex character")) }
+
+            bytes[i] = (val1 << 4:u8) | val2
+            i = i + 1:usize
+        }
+
+        return Result<Uuid, String>::Ok(Uuid(bytes = bytes))
+    }
+}
+
+// ----------------------------------------------------------------------------
+// Generator
+// ----------------------------------------------------------------------------
+// Maintain a stateful Generator to guarantee strict monotonicity and eliminate B-Tree page splits.
+pub shape Generator (
+    rng#: Random,
+    last_millis#: u64,
+    counter#: u32
+)
+
+impl Generator@encap {
+    pub *
+    pub fn clone(self) -> Generator { return self }
+    fn drop(self#) {}
+}
+
+impl Generator {
+    // Creates a new stateful Generator, auto-seeded with high-precision system time.
+    pub fn new() -> Generator {
+        auto time = SystemTime::now()
+        auto seed = time.duration_since_epoch.as_nanos()
+        return Generator(
+            rng = Random::new(seed, 42:u64),
+            last_millis = 0:u64,
+            counter = 0:u32
+        )
+    }
+
+    // Generates a standard UUID v4 (random-based) using this generator's random state.
+    pub fn next_v4(self#) -> Uuid {
+        auto r1 = self.rng#.next_u64()
+        auto r2 = self.rng#.next_u64()
+
+        auto bytes# = [0:u8; 16]
+
+        // Split r1 (bytes 0..7)
+        bytes[0] = (r1 & 0xff:u64) as u8
+        bytes[1] = ((r1 >> 8:u64) & 0xff:u64) as u8
+        bytes[2] = ((r1 >> 16:u64) & 0xff:u64) as u8
+        bytes[3] = ((r1 >> 24:u64) & 0xff:u64) as u8
+        bytes[4] = ((r1 >> 32:u64) & 0xff:u64) as u8
+        bytes[5] = ((r1 >> 40:u64) & 0xff:u64) as u8
+        bytes[6] = ((r1 >> 48:u64) & 0xff:u64) as u8
+        bytes[7] = ((r1 >> 56:u64) & 0xff:u64) as u8
+
+        // Split r2 (bytes 8..15)
+        bytes[8] = (r2 & 0xff:u64) as u8
+        bytes[9] = ((r2 >> 8:u64) & 0xff:u64) as u8
+        bytes[10] = ((r2 >> 16:u64) & 0xff:u64) as u8
+        bytes[11] = ((r2 >> 24:u64) & 0xff:u64) as u8
+        bytes[12] = ((r2 >> 32:u64) & 0xff:u64) as u8
+        bytes[13] = ((r2 >> 40:u64) & 0xff:u64) as u8
+        bytes[14] = ((r2 >> 48:u64) & 0xff:u64) as u8
+        bytes[15] = ((r2 >> 56:u64) & 0xff:u64) as u8
+
+        // Set version 4
+        bytes[6] = (bytes[6] & 0x0f:u8) | 0x40:u8
+        // Set variant 10xx (RFC 4122)
+        bytes[8] = (bytes[8] & 0x3f:u8) | 0x80:u8
+
+        return Uuid(bytes = bytes)
+    }
+
+    // Generates a time-ordered, strictly monotonic B-Tree friendly UUID v7.
+    // Leverages application-level millisecond grouping and sequential counters to avoid database index splits.
+    pub fn next_v7(self#) -> Uuid {
+        auto now_ms = SystemTime::now().duration_since_epoch.as_millis()
+
+        if now_ms == self.last_millis {
+            self.counter = self.counter + 1:u32
+        } else {
+            self.last_millis = now_ms
+            self.counter = 0:u32
+        }
+
+        auto bytes# = [0:u8; 16]
+
+        // 1. Fill Millisecond Timestamp (48 bits, big-endian)
+        bytes[0] = ((now_ms >> 40:u64) & 0xff:u64) as u8
+        bytes[1] = ((now_ms >> 32:u64) & 0xff:u64) as u8
+        bytes[2] = ((now_ms >> 24:u64) & 0xff:u64) as u8
+        bytes[3] = ((now_ms >> 16:u64) & 0xff:u64) as u8
+        bytes[4] = ((now_ms >> 8:u64) & 0xff:u64) as u8
+        bytes[5] = (now_ms & 0xff:u64) as u8
+
+        // 2. Fill Monotonic Counter (12 bits) and Set Version 7
+        bytes[6] = (0x70:u8) | (((self.counter >> 8:u32) & 0x0f:u32) as u8)
+        bytes[7] = (self.counter & 0xff:u32) as u8
+
+        // 3. Fill remaining bits (62 bits) with PCG32 randomness, set RFC 4122 variant
+        auto r = self.rng#.next_u64()
+        bytes[8] = ((r & 0x3f:u64) as u8) | 0x80:u8
+        bytes[9] = ((r >> 8:u64) & 0xff:u64) as u8
+        bytes[10] = ((r >> 16:u64) & 0xff:u64) as u8
+        bytes[11] = ((r >> 24:u64) & 0xff:u64) as u8
+        bytes[12] = ((r >> 32:u64) & 0xff:u64) as u8
+        bytes[13] = ((r >> 40:u64) & 0xff:u64) as u8
+        bytes[14] = ((r >> 48:u64) & 0xff:u64) as u8
+        bytes[15] = ((r >> 56:u64) & 0xff:u64) as u8
+
+        return Uuid(bytes = bytes)
+    }
+}
+
+// ----------------------------------------------------------------------------
+// 便捷单次生成静态方法 (Convenient static APIs)
+// ----------------------------------------------------------------------------
+
+// [DEPRECATED FOR HIGH-THROUGHPUT PRODUCTION]
+// WARNING: High-throughput production code must hold an instance of `Generator#`
+// to avoid constant seed re-initialization overhead and potential sequential collision.
+pub fn new_v4() -> Uuid {
+    auto g# = Generator::new()
+    return g#.next_v4()
+}
+
+// [DEPRECATED FOR HIGH-THROUGHPUT PRODUCTION]
+// WARNING: High-throughput production code must hold an instance of `Generator#`
+// to guarantee strict monotonicity and prevent index page splits in the database.
+pub fn new_v7() -> Uuid {
+    auto g# = Generator::new()
+    return g#.next_v7()
+}
