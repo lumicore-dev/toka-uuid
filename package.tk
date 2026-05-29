@@ -1,6 +1,6 @@
 pub const PACKAGE = (
     name = "toka_uuid",
-    version = "0.1.0",
+    version = "0.1.1",
     dependencies = (
         toka_uuid = "./"
     )

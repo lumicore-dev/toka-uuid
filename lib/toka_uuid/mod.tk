@@ -5,9 +5,7 @@
 // Fully resilient against future compiler changes by relying only on pure CPU-bound mathematical bitwise operations.
 
 import std/time::SystemTime
-import std/rand::Random
-import std/string::String
-import core/result::Result
+import stdx/rand/rand::Random
 
 // ----------------------------------------------------------------------------
 // Uuid
@@ -26,7 +24,7 @@ impl Uuid {
     // Check if two UUIDs are identical byte-by-byte.
     pub fn eq(self, other: Uuid) -> bool {
         auto i# = 0:usize
-        while i < 16:usize {
+        loop i < 16:usize {
             if self.bytes[i] != other.bytes[i] {
                 return false
             }
@@ -38,7 +36,7 @@ impl Uuid {
     // Zero-heap allocation formatter: formats the UUID directly into a stack-allocated buffer.
     // Generates standard formatted UUID string: xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx (36 chars).
     pub fn write_hex(self, buf#: [char; 36]) {
-        auto lut = s"0123456789abcdef"
+        auto lut = "0123456789abcdef"
         auto bytes = self.bytes
         
         // 8 hex chars (bytes 0..3)
@@ -97,23 +95,23 @@ impl Uuid {
     }
 
     // Standard string serialization. Requires standard heap allocation.
-    pub fn to_string(self) -> String {
+    pub fn to_string(self) -> string {
         auto buf# = ['\0'; 36]
         self.write_hex(buf)
-        return String::from_with_len(&buf[0] as *char, 36:usize)
+        return string::from_with_len(&buf[0] as *char, 36:usize)
     }
 
     // Parses a 36-char formatted UUID string back to a Uuid shape.
-    pub fn parse(s: String) -> Result<Uuid, String> {
+    pub fn parse(s: string) -> Result<Uuid, string> {
         if s.len() < 36:usize {
-            return Result<Uuid, String>::Err(String::from("UUID string too short"))
+            return Result<Uuid, string>::Err(string::from("UUID string too short"))
         }
 
         auto view = s.as_view()
         
         // Verify dash separators at expected indices
         if view.byte_at(8:usize) != 45 || view.byte_at(13:usize) != 45 || view.byte_at(18:usize) != 45 || view.byte_at(23:usize) != 45 {
-            return Result<Uuid, String>::Err(String::from("Invalid UUID format: missing dashes"))
+            return Result<Uuid, string>::Err(string::from("Invalid UUID format: missing dashes"))
         }
 
         auto bytes# = [0:u8; 16]
@@ -126,7 +124,7 @@ impl Uuid {
         ]
 
         auto i# = 0:usize
-        while i < 16:usize {
+        loop i < 16:usize {
             auto pos = char_indices[i]
             auto h1 = view.byte_at(pos)
             auto h2 = view.byte_at(pos + 1:usize)
@@ -135,19 +133,19 @@ impl Uuid {
             if h1 >= 48 && h1 <= 57 { val1 = (h1 - 48) as u8 }
             else if h1 >= 97 && h1 <= 102 { val1 = (h1 - 97 + 10) as u8 }
             else if h1 >= 65 && h1 <= 70 { val1 = (h1 - 65 + 10) as u8 }
-            else { return Result<Uuid, String>::Err(String::from("Invalid hex character")) }
+            else { return Result<Uuid, string>::Err(string::from("Invalid hex character")) }
 
             auto val2# = 0:u8
             if h2 >= 48 && h2 <= 57 { val2 = (h2 - 48) as u8 }
             else if h2 >= 97 && h2 <= 102 { val2 = (h2 - 97 + 10) as u8 }
             else if h2 >= 65 && h2 <= 70 { val2 = (h2 - 65 + 10) as u8 }
-            else { return Result<Uuid, String>::Err(String::from("Invalid hex character")) }
+            else { return Result<Uuid, string>::Err(string::from("Invalid hex character")) }
 
             bytes[i] = (val1 << 4:u8) | val2
             i = i + 1:usize
         }
 
-        return Result<Uuid, String>::Ok(Uuid(bytes = bytes))
+        return Result<Uuid, string>::Ok(Uuid(bytes = bytes))
     }
 }
 

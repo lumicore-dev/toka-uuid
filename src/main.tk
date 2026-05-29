@@ -3,12 +3,11 @@
 // Test suite for the toka-uuid library.
 
 import std/io::println
-import std/string::String
 import toka_uuid::*
 
 fn is_uuid_less(id1: Uuid, id2: Uuid) -> bool {
     auto i# = 0:usize
-    while i < 16:usize {
+    loop i < 16:usize {
         if id1.bytes[i] < id2.bytes[i] { return true }
         if id1.bytes[i] > id2.bytes[i] { return false }
         i = i + 1:usize
@@ -78,7 +77,7 @@ fn test_zero_allocation_format() {
     auto buf# = ['\0'; 36]
     id.write_hex(buf)
     
-    auto s = String::from_with_len(&buf[0] as *char, 36:usize)
+    auto s = string::from_with_len(&buf[0] as *char, 36:usize)
     auto s_std = id.to_string()
     assert(s.eq(s_std), "Zero-allocation output must match standard to_string")
     println(" -> Format verification: {}", s)
